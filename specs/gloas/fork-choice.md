@@ -21,6 +21,7 @@
   - [New `get_custody_column_bits`](#new-get_custody_column_bits)
   - [New `notify_ptc_messages`](#new-notify_ptc_messages)
   - [Modified `is_data_available`](#modified-is_data_available)
+  - [New `is_pre_gloas_block`](#new-is_pre_gloas_block)
   - [New `is_payload_verified`](#new-is_payload_verified)
   - [New `payload_timeliness`](#new-payload_timeliness)
   - [New `payload_data_availability`](#new-payload_data_availability)
@@ -309,15 +310,33 @@ def is_data_available(beacon_block_root: Root) -> bool:
     )
 ```
 
+### New `is_pre_gloas_block`
+
+*Note*: The execution payload of a pre-Gloas block is part of the block itself
+and is verified when the block is imported. Fork choice treats such a block as
+having only a *full* variant.
+
+```python
+def is_pre_gloas_block(store: Store, root: Root) -> bool:
+    """
+    Return whether the beacon block with root ``root`` is from before the
+    Gloas fork.
+    """
+    return compute_epoch_at_slot(store.blocks[root].slot) < GLOAS_FORK_EPOCH
+```
+
 ### New `is_payload_verified`
 
 ```python
 def is_payload_verified(store: Store, root: Root) -> bool:
     """
-    Return whether the execution payload envelope for the beacon block with
-    root ``root`` has been locally delivered and verified via
-    ``on_execution_payload_envelope``.
+    Return whether the execution payload for the beacon block with root
+    ``root`` has been verified. The payload of a pre-Gloas block is verified
+    with the block. Otherwise, the execution payload envelope must have been
+    locally delivered and verified via ``on_execution_payload_envelope``.
     """
+    if root in store.blocks and is_pre_gloas_block(store, root):
+        return True
     return root in store.payloads
 ```
 
@@ -371,6 +390,10 @@ def payload_data_availability(store: Store, root: Root, available: bool) -> bool
 
 ```python
 def get_parent_payload_status(store: Store, block: BeaconBlock) -> PayloadStatus:
+    # A pre-Gloas parent's payload is part of the parent block, and the first
+    # Gloas block must build on it
+    if is_pre_gloas_block(store, block.parent_root):
+        return PAYLOAD_STATUS_FULL
     parent = store.blocks[block.parent_root]
     parent_block_hash = block.body.signed_execution_payload_bid.message.parent_block_hash
     message_block_hash = parent.body.signed_execution_payload_bid.message.block_hash
@@ -445,7 +468,8 @@ def get_supported_node(store: Store, message: LatestMessage) -> ForkChoiceNode:
     # [New in Gloas:EIP7732]
     block = store.blocks[message.root]
     if block.slot < message.slot:
-        if message.payload_present:
+        # A pre-Gloas block only has a full variant
+        if message.payload_present or is_pre_gloas_block(store, message.root):
             payload_status = PAYLOAD_STATUS_FULL
         else:
             payload_status = PAYLOAD_STATUS_EMPTY
@@ -479,6 +503,9 @@ considers the PTC view on both payload timeliness and data availability.
 ```python
 def should_build_on_full(store: Store, head: ForkChoiceNode, slot: Slot) -> bool:
     assert head.payload_status != PAYLOAD_STATUS_PENDING
+    # A pre-Gloas head's payload is part of the head block
+    if is_pre_gloas_block(store, head.root):
+        return True
     if store.blocks[head.root].slot + 1 != slot:
         return head.payload_status == PAYLOAD_STATUS_FULL
     if head.payload_status == PAYLOAD_STATUS_EMPTY:
@@ -503,6 +530,9 @@ def should_extend_payload(store: Store, root: Root) -> bool:
     assert store.blocks[root].slot + 1 == get_current_slot(store)
     if not is_payload_verified(store, root):
         return False
+    # A pre-Gloas block's payload is part of the block
+    if is_pre_gloas_block(store, root):
+        return True
     proposer_root = store.proposer_boost_root
     payload_is_timely = payload_timeliness(store, root, timely=True)
     payload_data_is_available = payload_data_availability(store, root, available=True)
@@ -618,6 +648,9 @@ representing *full* and *empty* blocks.
 ```python
 def get_node_children(store: Store, node: ForkChoiceNode) -> Sequence[ForkChoiceNode]:
     if node.payload_status == PAYLOAD_STATUS_PENDING:
+        # A pre-Gloas block only has a full variant
+        if is_pre_gloas_block(store, node.root):
+            return [ForkChoiceNode(root=node.root, payload_status=PAYLOAD_STATUS_FULL)]
         children = [ForkChoiceNode(root=node.root, payload_status=PAYLOAD_STATUS_EMPTY)]
         if is_payload_verified(store, node.root):
             children.append(ForkChoiceNode(root=node.root, payload_status=PAYLOAD_STATUS_FULL))
@@ -645,11 +678,16 @@ def get_head(store: Store) -> ForkChoiceNode:
     nodes = get_filtered_node_tree(store)
 
     # [New in Gloas:EIP7732]
-    # Return empty node if there are no viable nodes
+    # Return the justified node if there are no viable nodes
     if not any(nodes):
+        # A pre-Gloas block only has a full variant
+        if is_pre_gloas_block(store, store.justified_checkpoint.root):
+            payload_status = PAYLOAD_STATUS_FULL
+        else:
+            payload_status = PAYLOAD_STATUS_EMPTY
         return ForkChoiceNode(
             root=store.justified_checkpoint.root,
-            payload_status=PAYLOAD_STATUS_EMPTY,
+            payload_status=payload_status,
         )
 
     # Execute the LMD-GHOST fork-choice

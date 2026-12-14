@@ -453,10 +453,14 @@ def get_max_payload_gas_limit(store: Store, block: BeaconBlock) -> Uint64:
     Return the highest gas limit the EIP-1559 transition rule allows for the
     execution payload of ``block``, given the gas limit of the parent payload,
     i.e. the payload of the closest full ancestor. If no ancestor in the store
-    is full, the parent payload is unknown and the bid's gas limit is the bound.
+    is full, or the closest full ancestor is a pre-Gloas block, the parent
+    payload is unknown and the bid's gas limit is the bound.
     """
     bid = block.body.signed_execution_payload_bid.message
     while block.parent_root in store.blocks:
+        # A pre-Gloas parent's payload is not in the store
+        if is_pre_gloas_block(store, block.parent_root):
+            break
         if is_parent_node_full(store, block):
             parent_gas_limit = store.payloads[block.parent_root].payload.gas_limit
             return parent_gas_limit + saturating_sub(parent_gas_limit // 1024, 1)
@@ -712,8 +716,9 @@ def validate_beacon_block_gossip(
         raise GossipReject("block proposer_index does not match expected proposer")
 
     # [New in Gloas:EIP7732]
-    # [REJECT] If the parent is not full, the bid builds on the parent's execution head
-    if not is_parent_node_full(store, block):
+    # [REJECT] If the parent is not full, or is a pre-Gloas block, the bid builds
+    # on the parent's execution head
+    if not is_parent_node_full(store, block) or is_pre_gloas_block(store, block.parent_root):
         if bid.parent_block_hash != parent_state.latest_block_hash:
             raise GossipReject("bid does not build on the parent's execution head")
 

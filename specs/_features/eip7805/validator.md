@@ -150,11 +150,15 @@ def prepare_execution_payload(
 ) -> PayloadId | None:
     parent_bid = state.latest_execution_payload_bid
     if should_build_on_full(store, head, state.slot):
-        envelope = store.payloads[head.root]
+        # A pre-Gloas head has no envelope and no parent execution requests
+        if is_pre_gloas_block(store, head.root):
+            requests = ExecutionRequests.empty()
+        else:
+            requests = store.payloads[head.root].execution_requests
         # Make a copy of the state to avoid mutability issues
         state = state.copy()
         # Apply parent payload before computing withdrawals
-        apply_parent_execution_payload(state, envelope.execution_requests)
+        apply_parent_execution_payload(state, requests)
         withdrawals = get_expected_withdrawals(state).withdrawals
         head_block_hash = parent_bid.block_hash
     else:

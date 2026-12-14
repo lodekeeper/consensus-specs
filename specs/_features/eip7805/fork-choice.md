@@ -230,6 +230,9 @@ def should_extend_payload(store: Store, root: Root) -> bool:
     assert store.blocks[root].slot + 1 == get_current_slot(store)
     if not is_payload_verified(store, root):
         return False
+    # A pre-Gloas block's payload is part of the block
+    if is_pre_gloas_block(store, root):
+        return True
     # [New in EIP7805]
     if not is_payload_inclusion_list_satisfied(store, root):
         return False
