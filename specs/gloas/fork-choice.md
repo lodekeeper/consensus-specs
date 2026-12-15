@@ -313,8 +313,12 @@ def is_data_available(beacon_block_root: Root) -> bool:
 ### New `is_pre_gloas_block`
 
 *Note*: The execution payload of a pre-Gloas block is part of the block itself
-and is verified when the block is imported. Fork choice treats such a block as
-having only a *full* variant.
+and is processed with it. Fork choice treats such a block as having only a
+*full* variant. Where a function reads `body.signed_execution_payload_bid` of a
+pre-Gloas block, `block_hash` and `parent_block_hash` are the `block_hash` and
+`parent_hash` of `body.execution_payload`. Its payload is final and safe with
+the block, so `finalized_block_hash` and `safe_block_hash` use
+`body.execution_payload.block_hash` for a pre-Gloas block.
 
 ```python
 def is_pre_gloas_block(store: Store, root: Root) -> bool:
@@ -331,9 +335,10 @@ def is_pre_gloas_block(store: Store, root: Root) -> bool:
 def is_payload_verified(store: Store, root: Root) -> bool:
     """
     Return whether the execution payload for the beacon block with root
-    ``root`` has been verified. The payload of a pre-Gloas block is verified
-    with the block. Otherwise, the execution payload envelope must have been
-    locally delivered and verified via ``on_execution_payload_envelope``.
+    ``root`` has been verified. The payload of a pre-Gloas block is part of the
+    block and counts as verified with it. Otherwise, the execution payload
+    envelope must have been locally delivered and verified via
+    ``on_execution_payload_envelope``.
     """
     if root in store.blocks and is_pre_gloas_block(store, root):
         return True
