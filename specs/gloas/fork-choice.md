@@ -5,6 +5,7 @@
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=6 --minlevel=2 -->
 
 - [Introduction](#introduction)
+- [Fork transition](#fork-transition)
 - [Types](#types)
   - [New `PayloadStatus`](#new-payloadstatus)
   - [New `CustodyColumnBits`](#new-custodycolumnbits)
@@ -71,6 +72,42 @@
 ## Introduction
 
 This is the modification of the fork-choice accompanying the Gloas upgrade.
+
+## Fork transition
+
+*Note*: The functions in this document assume Gloas blocks. At the fork, the
+store still holds pre-Gloas blocks. The execution payload of a pre-Gloas block
+is part of the block and is processed with it, so the block has no execution
+payload envelope, no `signed_execution_payload_bid`, and no payload timeliness
+or data availability votes. Clients MUST treat a pre-Gloas block as follows:
+
+- Its payload is treated as verified, i.e. `is_payload_verified` returns `True`
+  for it.
+- It only has a *full* variant, including in the `get_head` fallback. Its
+  *pending* node has the *full* node as its only child, and a vote for it from a
+  later slot supports the *full* node, whatever the vote's
+  `attestation.data.index`.
+- A child of a pre-Gloas block builds on the parent's *full* variant, i.e.
+  `get_parent_payload_status` returns `PAYLOAD_STATUS_FULL`. Even so,
+  `validate_beacon_block_gossip` MUST reject the child unless
+  `bid.parent_block_hash == parent_state.latest_block_hash`.
+- `should_extend_payload` and `should_build_on_full` return `True` for it.
+- Where a function reads `store.payloads[root]` for a pre-Gloas block, it uses
+  `body.execution_payload` as the payload and `ExecutionRequests.empty()` as the
+  execution requests, since the block's own requests were processed with it. No
+  envelope exists for it, and none is served over req/resp.
+- Where a function reads `body.signed_execution_payload_bid` of a pre-Gloas
+  block, `block_hash` and `parent_block_hash` are the `block_hash` and
+  `parent_hash` of `body.execution_payload`. Its payload is final and safe with
+  the block, so `finalized_block_hash` and `safe_block_hash` use
+  `body.execution_payload.block_hash` for a pre-Gloas block.
+
+This matches the state transition. `upgrade_to_gloas` sets `latest_block_hash`
+to the hash of the last pre-Gloas payload and keeps the payloads of pre-Gloas
+slots available, so the first Gloas block builds on that payload. A vote for its
+pre-Gloas parent from a later slot earns the timely head flag only with
+`attestation.data.index = 1`. A same-slot vote earns it with
+`attestation.data.index = 0`.
 
 ## Types
 

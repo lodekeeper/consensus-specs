@@ -109,6 +109,9 @@ alias `data = attestation.data`, the validator should set this field as follows:
     canonical chain (payload status is `EMPTY` in the fork-choice).
   - Set `data.index = 1` to signal that the payload is present in the canonical
     chain (payload status is `FULL` in the fork-choice).
+  - For a pre-Gloas block, set `data.index = 1`. Its payload is part of the
+    block, so its payload status is always `FULL` (see the fork-choice
+    [fork transition](./fork-choice.md#fork-transition) note).
 
 ### Sync Committee participations
 
@@ -269,8 +272,8 @@ parent's execution payload. The proposer constructs this field as follows:
 
 - If the parent block is pre-Gloas (first Gloas block), set
   `parent_execution_requests` to `ExecutionRequests.empty()`.
-- If `should_build_on_full(store, head, state.slot)` returns `True` (the
-  proposer is building on the parent's full payload), set
+- Otherwise, if `should_build_on_full(store, head, state.slot)` returns `True`
+  (the proposer is building on the parent's full payload), set
   `parent_execution_requests` to `store.payloads[head.root].execution_requests`.
 - Otherwise (the proposer is building on the parent's empty variant), set
   `parent_execution_requests` to `ExecutionRequests.empty()`.
